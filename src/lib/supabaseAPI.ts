@@ -699,9 +699,15 @@ export const supabaseAPI = {
     }));
   },
 
-  addAdvance: async (storeId: string, advance: Omit<StaffAdvance, 'id' | 'store_id' | 'status' | 'created_at'>): Promise<StaffAdvance> => {
-    const isLocked = await supabaseAPI.getSalafLockState(storeId);
-    if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+  addAdvance: async (
+    storeId: string,
+    advance: Omit<StaffAdvance, 'id' | 'store_id' | 'status' | 'created_at'>,
+    bypassLock = false
+  ): Promise<StaffAdvance> => {
+    if (!bypassLock) {
+      const isLocked = await supabaseAPI.getSalafLockState(storeId);
+      if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+    }
 
     const { data, error } = await supabase!.from('staff_advances').insert({
       ...advance,
@@ -714,11 +720,17 @@ export const supabaseAPI = {
     return data as StaffAdvance;
   },
 
-  updateAdvanceStatus: async (id: string, status: 'pending' | 'cleared'): Promise<StaffAdvance> => {
-    const { data: adv } = await supabase!.from('staff_advances').select('store_id').eq('id', id).single();
-    if (!adv) throw new Error("Advance not found");
-    const isLocked = await supabaseAPI.getSalafLockState(adv.store_id);
-    if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+  updateAdvanceStatus: async (
+    id: string,
+    status: 'pending' | 'cleared',
+    bypassLock = false
+  ): Promise<StaffAdvance> => {
+    if (!bypassLock) {
+      const { data: adv } = await supabase!.from('staff_advances').select('store_id').eq('id', id).single();
+      if (!adv) throw new Error("Advance not found");
+      const isLocked = await supabaseAPI.getSalafLockState(adv.store_id);
+      if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+    }
 
     const { data, error } = await supabase!.from('staff_advances').update({ status }).eq('id', id).select().single();
     if (error) throw new Error(error.message);
@@ -727,12 +739,15 @@ export const supabaseAPI = {
 
   updateAdvance: async (
     id: string,
-    updates: Partial<Pick<StaffAdvance, 'staff_id' | 'amount' | 'date' | 'notes'>>
+    updates: Partial<Pick<StaffAdvance, 'staff_id' | 'amount' | 'date' | 'notes'>>,
+    bypassLock = false
   ): Promise<StaffAdvance> => {
-    const { data: adv } = await supabase!.from('staff_advances').select('store_id').eq('id', id).single();
-    if (!adv) throw new Error("Advance not found");
-    const isLocked = await supabaseAPI.getSalafLockState(adv.store_id);
-    if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+    if (!bypassLock) {
+      const { data: adv } = await supabase!.from('staff_advances').select('store_id').eq('id', id).single();
+      if (!adv) throw new Error("Advance not found");
+      const isLocked = await supabaseAPI.getSalafLockState(adv.store_id);
+      if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+    }
 
     const { data, error } = await supabase!
       .from('staff_advances')
@@ -747,11 +762,13 @@ export const supabaseAPI = {
     } as any;
   },
 
-  deleteAdvance: async (id: string): Promise<void> => {
-    const { data: adv } = await supabase!.from('staff_advances').select('store_id').eq('id', id).single();
-    if (!adv) throw new Error("Advance not found");
-    const isLocked = await supabaseAPI.getSalafLockState(adv.store_id);
-    if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+  deleteAdvance: async (id: string, bypassLock = false): Promise<void> => {
+    if (!bypassLock) {
+      const { data: adv } = await supabase!.from('staff_advances').select('store_id').eq('id', id).single();
+      if (!adv) throw new Error("Advance not found");
+      const isLocked = await supabaseAPI.getSalafLockState(adv.store_id);
+      if (isLocked) throw new Error("Salaf advances ledger is currently locked by the administrator.");
+    }
 
     const { error } = await supabase!.from('staff_advances').delete().eq('id', id);
     if (error) throw new Error(error.message);

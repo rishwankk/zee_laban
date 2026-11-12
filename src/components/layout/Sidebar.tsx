@@ -42,6 +42,7 @@ export default function Sidebar({ storeId }: SidebarProps) {
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
     { name: 'Store Outlets', href: '/admin/stores', icon: Store },
     { name: 'Shop Expenses', href: '/admin/expenses', icon: Receipt },
+    { name: 'Staff & Payroll', href: '/admin/staff', icon: Users },
     { name: 'Master Menu', href: '/admin/menu', icon: MenuIcon },
     { name: 'Inventory & Supplies', href: '/admin/inventory', icon: ClipboardList },
     { name: 'Global Reports', href: '/admin/reports', icon: BarChart3 },

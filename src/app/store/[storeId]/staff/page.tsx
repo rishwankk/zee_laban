@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { api, Staff, StaffAdvance, StaffAttendance, ShiftLog } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import {
@@ -31,7 +32,8 @@ import {
   RefreshCw,
   Search,
   ArrowRight,
-  Trash2
+  Trash2,
+  Store as StoreIcon
 } from 'lucide-react';
 
 export default function StaffPage() {
@@ -157,7 +159,7 @@ export default function StaffPage() {
 
   // Auto-lock timer logic
   useEffect(() => {
-    if (!isAuthenticated || lockTimer === 0) return;
+    if (user?.role === 'admin' || !isAuthenticated || lockTimer === 0) return;
 
     let timeout: NodeJS.Timeout;
     const resetTimer = () => {
@@ -181,7 +183,7 @@ export default function StaffPage() {
       window.removeEventListener('click', resetTimer);
       window.removeEventListener('scroll', resetTimer, true);
     };
-  }, [isAuthenticated, lockTimer]);
+  }, [isAuthenticated, lockTimer, user?.role]);
 
   // Handle Authentication
   const handleAuth = async (e: React.FormEvent) => {
@@ -549,7 +551,7 @@ export default function StaffPage() {
   }
 
   // ─── AUTHENTICATION SCREEN ───
-  if (!isAuthenticated) {
+  if (!isAuthenticated && user?.role !== 'admin') {
     return (
       <div className="flex h-full min-h-[60vh] items-center justify-center p-4">
         <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-sm border border-slate-100 text-center animate-scale-up">
@@ -597,9 +599,16 @@ export default function StaffPage() {
               <Users className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="font-display text-xl sm:text-2xl font-black text-text-primary tracking-tight">
-                Store Staff & Payroll Hub
-              </h1>
+              <div className="flex items-center space-x-2">
+                <h1 className="font-display text-xl sm:text-2xl font-black text-text-primary tracking-tight">
+                  Store Staff & Payroll Hub
+                </h1>
+                {user?.role === 'admin' && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary uppercase">
+                    Admin View
+                  </span>
+                )}
+              </div>
               <p className="text-xs font-semibold text-text-muted mt-0.5">
                 Manage monthly salaries, mark daily attendance (Come / Not Come), and track advance deductions.
               </p>
@@ -609,6 +618,16 @@ export default function StaffPage() {
 
         {/* Top Control Bar */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {user?.role === 'admin' && (
+            <Link
+              href="/admin/staff"
+              className="flex items-center justify-center space-x-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-3.5 py-2 text-xs font-bold text-white transition-all shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <StoreIcon className="h-4 w-4 text-primary-light" />
+              <span>All Shops (Admin View)</span>
+            </Link>
+          )}
+
           {/* Lock Timer */}
           <div className="flex items-center space-x-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 shadow-sm">
             <Clock className="h-3.5 w-3.5 text-slate-400 ml-0.5" />
@@ -628,13 +647,15 @@ export default function StaffPage() {
             </select>
           </div>
 
-          <button
-            onClick={() => setIsAuthenticated(false)}
-            className="flex items-center space-x-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 px-3.5 py-2 text-[10px] font-black uppercase tracking-wider text-white transition-all active:scale-95 cursor-pointer shadow-sm"
-          >
-            <Lock className="h-3.5 w-3.5 text-slate-300" />
-            <span className="hidden sm:inline">Lock</span>
-          </button>
+          {user?.role !== 'admin' && (
+            <button
+              onClick={() => setIsAuthenticated(false)}
+              className="flex items-center space-x-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 px-3.5 py-2 text-[10px] font-black uppercase tracking-wider text-white transition-all active:scale-95 cursor-pointer shadow-sm"
+            >
+              <Lock className="h-3.5 w-3.5 text-slate-300" />
+              <span className="hidden sm:inline">Lock</span>
+            </button>
+          )}
 
           <button
             onClick={() => setShowChangePassword(true)}
