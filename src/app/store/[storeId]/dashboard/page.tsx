@@ -214,10 +214,10 @@ export default function StoreDashboard() {
               </Link>
 
               <Link
-                href={`/store/${store?.id}/stock`}
+                href={`/store/${store?.id}/expenses`}
                 className="flex w-full items-center justify-between rounded-2xl bg-gray-50 border border-gray-100 p-4 font-bold text-xs text-text-primary hover:bg-gray-100 hover:border-gray-200 transition-all group active:scale-[0.98]"
               >
-                <span>Check Stock Statuses</span>
+                <span>Manage Daily Expenses</span>
                 <span className="text-[10px] font-black group-hover:translate-x-1 transition-transform">→</span>
               </Link>
             </div>

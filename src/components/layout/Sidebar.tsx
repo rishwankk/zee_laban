@@ -44,6 +44,7 @@ export default function Sidebar({ storeId }: SidebarProps) {
     { name: 'Shop Expenses', href: '/admin/expenses', icon: Receipt },
     { name: 'Staff & Payroll', href: '/admin/staff', icon: Users },
     { name: 'Master Menu', href: '/admin/menu', icon: MenuIcon },
+    { name: 'Store Stock Control', href: '/admin/stock', icon: Layers },
     { name: 'Inventory & Supplies', href: '/admin/inventory', icon: ClipboardList },
     { name: 'Global Reports', href: '/admin/reports', icon: BarChart3 },
     { name: 'System Settings', href: '/admin/settings', icon: SettingsIcon },
@@ -51,7 +52,6 @@ export default function Sidebar({ storeId }: SidebarProps) {
 
   const storeLinks = [
     { name: 'POS Counter', href: `/store/${storeId}/pos`, icon: ShoppingBag },
-    { name: 'Stock Control', href: `/store/${storeId}/stock`, icon: Layers },
     { name: 'Shop Expenses', href: `/store/${storeId}/expenses`, icon: Receipt },
     { name: 'Staff Hub', href: `/store/${storeId}/staff`, icon: Users },
     { name: 'Sales Reports', href: `/store/${storeId}/reports`, icon: BarChart3 },
