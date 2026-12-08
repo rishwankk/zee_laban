@@ -333,7 +333,7 @@ export const supabaseAPI = {
       .from('system_settings')
       .select('value')
       .eq('key', `cat_stock_${storeId}`)
-      .single();
+      .maybeSingle();
 
     let catStockMap: Record<string, { quantity: number; status: CategoryStock['status']; updated_at?: string; updated_by?: string }> = {};
     if (catStockSetting && catStockSetting.value) {
@@ -416,7 +416,7 @@ export const supabaseAPI = {
       .from('system_settings')
       .select('value')
       .eq('key', `cat_stock_${storeId}`)
-      .single();
+      .maybeSingle();
 
     let catStockMap: Record<string, any> = {};
     if (catStockSetting && catStockSetting.value) {
@@ -439,10 +439,11 @@ export const supabaseAPI = {
     };
 
     // Save map to system_settings
-    await supabase!.from('system_settings').upsert({
+    const { error: upsertErr } = await supabase!.from('system_settings').upsert({
       key: `cat_stock_${storeId}`,
       value: JSON.stringify(catStockMap)
     });
+    if (upsertErr) throw new Error(upsertErr.message);
 
     // 2. Fetch and append to category logs
     const { data: catLogsSetting } = await supabase!

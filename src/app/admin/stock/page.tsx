@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   api,
   Store,
@@ -92,6 +92,10 @@ export default function AdminStockPage() {
   const [isSavingBulk, setIsSavingBulk] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const loadRequestIdRef = useRef<number>(0);
+  const isInternalSaveRef = useRef<boolean>(false);
+  const savedQuantitiesRef = useRef<Record<string, number>>({});
+
   const showToast = useCallback((type: 'success' | 'error', text: string) => {
     setToast({ type, text });
     window.setTimeout(() => {
@@ -135,21 +139,39 @@ export default function AdminStockPage() {
   }, []);
 
   const reloadData = useCallback(
-    async (silent = false) => {
+    async (silent = false, forceResetKeys?: string[]) => {
+      const reqId = ++loadRequestIdRef.current;
       if (!silent) setIsRefreshing(true);
       try {
         const data = await fetchAllStoresStock();
+        if (reqId !== loadRequestIdRef.current) return;
+
+        const prevSaved = savedQuantitiesRef.current;
+        const resetSet = new Set(forceResetKeys || []);
+
         setStores(data.stores);
         setStockByStore(data.stockByStore);
         setLogsByStore(data.logsByStore);
-        setQuantities(data.quantities);
+        setQuantities((prev) => {
+          const next: Record<string, number> = { ...data.quantities };
+          Object.keys(prev).forEach((k) => {
+            if (!resetSet.has(k) && prevSaved[k] !== undefined && prev[k] !== prevSaved[k]) {
+              next[k] = prev[k];
+            }
+          });
+          return next;
+        });
+        savedQuantitiesRef.current = data.quantities;
         setLoadError('');
       } catch (err) {
+        if (reqId !== loadRequestIdRef.current) return;
         console.error('Failed to reload admin store stock:', err);
         setLoadError('Unable to refresh store category stock right now.');
       } finally {
-        setIsRefreshing(false);
-        setLoading(false);
+        if (reqId === loadRequestIdRef.current) {
+          setIsRefreshing(false);
+          setLoading(false);
+        }
       }
     },
     [fetchAllStoresStock]
@@ -158,16 +180,18 @@ export default function AdminStockPage() {
   // Initial mount load (also checks ?store=<id> query param)
   useEffect(() => {
     let ignore = false;
+    const reqId = ++loadRequestIdRef.current;
 
     const init = async () => {
       try {
         const data = await fetchAllStoresStock();
-        if (ignore) return;
+        if (ignore || reqId !== loadRequestIdRef.current) return;
 
         setStores(data.stores);
         setStockByStore(data.stockByStore);
         setLogsByStore(data.logsByStore);
         setQuantities(data.quantities);
+        savedQuantitiesRef.current = data.quantities;
         setLoadError('');
 
         if (typeof window !== 'undefined') {
@@ -177,12 +201,12 @@ export default function AdminStockPage() {
           }
         }
       } catch (err) {
-        if (!ignore) {
+        if (!ignore && reqId === loadRequestIdRef.current) {
           console.error('Failed to load admin stock control:', err);
           setLoadError('Failed to load store category stocks.');
         }
       } finally {
-        if (!ignore) {
+        if (!ignore && reqId === loadRequestIdRef.current) {
           setLoading(false);
         }
       }
@@ -194,9 +218,10 @@ export default function AdminStockPage() {
     };
   }, [fetchAllStoresStock]);
 
-  // Listen to stock updates across tabs/components
+  // Listen to stock updates across external tabs/components
   useEffect(() => {
     const handleSync = () => {
+      if (isInternalSaveRef.current) return;
       void reloadData(true);
     };
     window.addEventListener('lbn_realtime_category_stock', handleSync);
@@ -325,6 +350,7 @@ export default function AdminStockPage() {
   ) => {
     const key = `${storeId}::${categoryName}`;
     setUpdatingKey(key);
+    isInternalSaveRef.current = true;
     try {
       const nextStatus = explicitStatus || deriveStockStatus(qty);
       const actorId = user?.id || 'admin';
@@ -348,11 +374,12 @@ export default function AdminStockPage() {
         'success',
         `Updated ${categoryName} (${storeMap.get(storeId)?.name || 'Outlet'}) to ${qty} units.`
       );
-      await reloadData(true);
+      await reloadData(true, [key]);
     } catch (err) {
       console.error('Failed to update category stock:', err);
       showToast('error', `Could not update stock for ${categoryName}.`);
     } finally {
+      isInternalSaveRef.current = false;
       setUpdatingKey(null);
     }
   };
@@ -377,12 +404,15 @@ export default function AdminStockPage() {
     if (selectedStoreId === 'all' || dirtyCategories.length === 0) return;
 
     setIsSavingBulk(true);
+    isInternalSaveRef.current = true;
+    const savedKeys: string[] = [];
     try {
       const actorId = user?.id || 'admin';
       const actorName = user?.name ? `${user.name} (Admin)` : 'Super Admin';
 
       for (const item of dirtyCategories) {
-        const nextQty = quantities[`${selectedStoreId}::${item.category}`] ?? item.quantity;
+        const key = `${selectedStoreId}::${item.category}`;
+        const nextQty = quantities[key] ?? item.quantity;
         await api.updateCategoryStockQuantity(
           selectedStoreId,
           item.category,
@@ -391,17 +421,19 @@ export default function AdminStockPage() {
           actorId,
           actorName
         );
+        savedKeys.push(key);
       }
 
       showToast(
         'success',
         `Saved ${dirtyCategories.length} updated categor${dirtyCategories.length === 1 ? 'y' : 'ies'} for ${activeStoreObj?.name || 'outlet'}.`
       );
-      await reloadData(true);
+      await reloadData(true, savedKeys);
     } catch (err) {
       console.error('Bulk category stock update failed:', err);
       showToast('error', 'Failed while saving multiple stock updates.');
     } finally {
+      isInternalSaveRef.current = false;
       setIsSavingBulk(false);
     }
   };
@@ -1152,6 +1184,7 @@ export default function AdminStockPage() {
                                 type="number"
                                 min="0"
                                 value={currentQty}
+                                onWheel={(e) => e.currentTarget.blur()}
                                 onChange={(e) =>
                                   handleQtyChange(selectedStoreId, item.category, e.target.value)
                                 }
