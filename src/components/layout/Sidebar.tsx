@@ -16,7 +16,8 @@ import {
   ClipboardList,
   X,
   Receipt,
-  Settings as SettingsIcon
+  Settings as SettingsIcon,
+  PieChart
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -42,6 +43,7 @@ export default function Sidebar({ storeId }: SidebarProps) {
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
     { name: 'Store Outlets', href: '/admin/stores', icon: Store },
     { name: 'Shop Expenses', href: '/admin/expenses', icon: Receipt },
+    { name: 'Profit Sharing', href: '/admin/profit-sharing', icon: PieChart },
     { name: 'Staff & Payroll', href: '/admin/staff', icon: Users },
     { name: 'Master Menu', href: '/admin/menu', icon: MenuIcon },
     { name: 'Store Stock Control', href: '/admin/stock', icon: Layers },

@@ -16,7 +16,9 @@ import {
   Bill,
   BillItem,
   AdminInventoryItem,
-  AdminInventoryLog
+  AdminInventoryLog,
+  Shareholder,
+  ProfitShareSettlement
 } from './db';
 
 const isClient = () => typeof window !== 'undefined';
@@ -1817,5 +1819,188 @@ export const supabaseAPI = {
     if (isClient()) {
       window.dispatchEvent(new CustomEvent('zee_expenses_updated', { detail: { storeId, updatedId: id } }));
     }
+  },
+
+  // ---------------------------------------------------------
+  // PROFIT SHARING (SHAREHOLDERS & MONTHLY SETTLEMENTS)
+  // ---------------------------------------------------------
+  getShareholders: async (): Promise<Shareholder[]> => {
+    const { data, error } = await supabase!
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'profit_shareholders')
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!data?.value) return [];
+
+    try {
+      const parsed = JSON.parse(data.value) as Shareholder[];
+      return Array.isArray(parsed) ? parsed.filter((s) => s.is_active !== false) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  addShareholder: async (
+    input: Omit<Shareholder, 'id' | 'is_active' | 'created_at'>
+  ): Promise<Shareholder> => {
+    const current = await supabaseAPI.getShareholders();
+    const scope = input.store_id || 'all';
+    const pct = Number(input.share_percentage) || 0;
+
+    if (pct <= 0 || pct > 100) {
+      throw new Error('Share percentage must be greater than 0 and up to 100%.');
+    }
+
+    const existingScopeTotal = current
+      .filter((s) => (s.store_id || 'all') === scope)
+      .reduce((sum, s) => sum + (Number(s.share_percentage) || 0), 0);
+
+    if (existingScopeTotal + pct > 100.001) {
+      throw new Error(
+        `Total share percentage in this scope cannot exceed 100% (currently ${existingScopeTotal.toFixed(2)}% allocated).`
+      );
+    }
+
+    const newHolder: Shareholder = {
+      id: `sh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: input.name.trim(),
+      phone: input.phone?.trim() || undefined,
+      email: input.email?.trim() || undefined,
+      share_percentage: Math.round(pct * 100) / 100,
+      store_id: scope,
+      notes: input.notes?.trim() || undefined,
+      is_active: true,
+      created_at: new Date().toISOString()
+    };
+
+    const nextList = [newHolder, ...current];
+    const { error } = await supabase!.from('system_settings').upsert({
+      key: 'profit_shareholders',
+      value: JSON.stringify(nextList)
+    });
+    if (error) throw new Error(error.message);
+
+    if (isClient()) {
+      window.dispatchEvent(new CustomEvent('zee_profit_sharing_updated'));
+    }
+
+    return newHolder;
+  },
+
+  updateShareholder: async (
+    id: string,
+    updates: Partial<Omit<Shareholder, 'id' | 'created_at'>>
+  ): Promise<Shareholder> => {
+    const current = await supabaseAPI.getShareholders();
+    const existing = current.find((s) => s.id === id);
+    if (!existing) throw new Error('Shareholder not found.');
+
+    const nextScope = updates.store_id !== undefined ? updates.store_id : existing.store_id || 'all';
+    const nextPct =
+      updates.share_percentage !== undefined
+        ? Number(updates.share_percentage) || 0
+        : Number(existing.share_percentage) || 0;
+
+    if (nextPct <= 0 || nextPct > 100) {
+      throw new Error('Share percentage must be greater than 0 and up to 100%.');
+    }
+
+    const otherScopeTotal = current
+      .filter((s) => s.id !== id && (s.store_id || 'all') === nextScope)
+      .reduce((sum, s) => sum + (Number(s.share_percentage) || 0), 0);
+
+    if (otherScopeTotal + nextPct > 100.001) {
+      throw new Error(
+        `Total share percentage in this scope cannot exceed 100% (${otherScopeTotal.toFixed(2)}% already allocated to other holders).`
+      );
+    }
+
+    const updatedHolder: Shareholder = {
+      ...existing,
+      ...updates,
+      name: updates.name !== undefined ? updates.name.trim() : existing.name,
+      phone: updates.phone !== undefined ? updates.phone.trim() || undefined : existing.phone,
+      email: updates.email !== undefined ? updates.email.trim() || undefined : existing.email,
+      notes: updates.notes !== undefined ? updates.notes.trim() || undefined : existing.notes,
+      store_id: nextScope,
+      share_percentage: Math.round(nextPct * 100) / 100
+    };
+
+    const nextList = current.map((s) => (s.id === id ? updatedHolder : s));
+    const { error } = await supabase!.from('system_settings').upsert({
+      key: 'profit_shareholders',
+      value: JSON.stringify(nextList)
+    });
+    if (error) throw new Error(error.message);
+
+    if (isClient()) {
+      window.dispatchEvent(new CustomEvent('zee_profit_sharing_updated'));
+    }
+
+    return updatedHolder;
+  },
+
+  deleteShareholder: async (id: string): Promise<void> => {
+    const current = await supabaseAPI.getShareholders();
+    const nextList = current.filter((s) => s.id !== id);
+    const { error } = await supabase!.from('system_settings').upsert({
+      key: 'profit_shareholders',
+      value: JSON.stringify(nextList)
+    });
+    if (error) throw new Error(error.message);
+
+    if (isClient()) {
+      window.dispatchEvent(new CustomEvent('zee_profit_sharing_updated'));
+    }
+  },
+
+  getProfitSettlements: async (month?: string): Promise<ProfitShareSettlement[]> => {
+    const { data, error } = await supabase!
+      .from('system_settings')
+      .select('value')
+      .eq('key', 'profit_settlements')
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!data?.value) return [];
+
+    try {
+      const parsed = JSON.parse(data.value) as ProfitShareSettlement[];
+      const list = Array.isArray(parsed) ? parsed : [];
+      return month ? list.filter((item) => item.month === month) : list;
+    } catch {
+      return [];
+    }
+  },
+
+  upsertProfitSettlement: async (
+    record: Omit<ProfitShareSettlement, 'id'>
+  ): Promise<ProfitShareSettlement> => {
+    const all = await supabaseAPI.getProfitSettlements();
+    const id = `ps-${record.shareholder_id}-${record.month}-${record.store_scope}`;
+    const entry: ProfitShareSettlement = {
+      ...record,
+      id
+    };
+
+    const existingIdx = all.findIndex((item) => item.id === id);
+    const nextList =
+      existingIdx >= 0
+        ? all.map((item, idx) => (idx === existingIdx ? entry : item))
+        : [entry, ...all];
+
+    const { error } = await supabase!.from('system_settings').upsert({
+      key: 'profit_settlements',
+      value: JSON.stringify(nextList)
+    });
+    if (error) throw new Error(error.message);
+
+    if (isClient()) {
+      window.dispatchEvent(new CustomEvent('zee_profit_sharing_updated'));
+    }
+
+    return entry;
   }
 };

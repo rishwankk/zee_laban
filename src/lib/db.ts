@@ -209,3 +209,26 @@ export interface AdminInventoryLog {
   given_at: string;
 }
 
+export interface Shareholder {
+  id: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  share_percentage: number;
+  store_id: string; // 'all' for consolidated global profit, or specific store ID
+  notes?: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ProfitShareSettlement {
+  id: string;
+  shareholder_id: string;
+  month: string; // YYYY-MM
+  store_scope: string; // 'all' or specific store ID
+  status: 'pending' | 'paid';
+  amount_paid: number;
+  paid_at?: string;
+  notes?: string;
+}
+
