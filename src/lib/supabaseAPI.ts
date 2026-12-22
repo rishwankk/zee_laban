@@ -168,8 +168,57 @@ export const supabaseAPI = {
   },
 
   updateCategory: async (id: string, name: string): Promise<Category> => {
-    const { data, error } = await supabase!.from('categories').update({ name }).eq('id', id).select().single();
+    const { data: existing } = await supabase!.from('categories').select('name').eq('id', id).maybeSingle();
+    const oldName = existing?.name?.trim();
+    const nextName = name.trim();
+
+    const { data, error } = await supabase!.from('categories').update({ name: nextName }).eq('id', id).select().single();
     if (error) throw new Error(error.message);
+
+    if (oldName && oldName.toLowerCase() !== nextName.toLowerCase()) {
+      const oldKey = oldName.toLowerCase();
+      const newKey = nextName.toLowerCase();
+
+      // Migrate matching products to the renamed category
+      const { data: products } = await supabase!.from('products').select('id, category');
+      if (products) {
+        const matchingIds = products
+          .filter(p => (p.category || '').trim().toLowerCase() === oldKey)
+          .map(p => p.id);
+        if (matchingIds.length > 0) {
+          await supabase!.from('products').update({ category: nextName }).in('id', matchingIds);
+        }
+      }
+
+      // Migrate existing category stock keys across all stores so stock is preserved
+      const { data: storeStockSettings } = await supabase!
+        .from('system_settings')
+        .select('key, value')
+        .like('key', 'cat_stock_%');
+
+      if (storeStockSettings) {
+        for (const row of storeStockSettings) {
+          try {
+            const map = JSON.parse(row.value) as Record<string, any>;
+            if (map && map[oldKey]) {
+              const oldEntry = map[oldKey];
+              if (!map[newKey] || (Number(oldEntry.quantity) || 0) > (Number(map[newKey].quantity) || 0)) {
+                map[newKey] = {
+                  ...oldEntry,
+                  category: nextName
+                };
+              }
+              delete map[oldKey];
+              await supabase!.from('system_settings').upsert({
+                key: row.key,
+                value: JSON.stringify(map)
+              });
+            }
+          } catch {}
+        }
+      }
+    }
+
     return data as Category;
   },
 
@@ -413,7 +462,10 @@ export const supabaseAPI = {
   ): Promise<CategoryStock> => {
     const normKey = categoryName.trim().toLowerCase();
 
-    // 1. Fetch current settings map
+    // Fetch products first so the read-modify-write window on cat_stock is minimal
+    const { data: products } = await supabase!.from('products').select('id, category');
+
+    // 1. Fetch current settings map right before saving
     const { data: catStockSetting } = await supabase!
       .from('system_settings')
       .select('value')
@@ -452,7 +504,7 @@ export const supabaseAPI = {
       .from('system_settings')
       .select('value')
       .eq('key', `cat_logs_${storeId}`)
-      .single();
+      .maybeSingle();
 
     let logs: CategoryStockLog[] = [];
     if (catLogsSetting && catLogsSetting.value) {
@@ -483,15 +535,14 @@ export const supabaseAPI = {
       value: JSON.stringify(logs)
     });
 
-    // 3. Sync all products under this category in the stock table
-    const { data: products } = await supabase!.from('products').select('id, category');
+    // 3. Batch upsert all products under this category in the stock table
     if (products) {
       const matchingIds = products
         .filter(p => (p.category || '').trim().toLowerCase() === normKey)
         .map(p => p.id);
 
-      for (const prodId of matchingIds) {
-        await supabase!.from('stock').upsert({
+      if (matchingIds.length > 0) {
+        const rowsToUpsert = matchingIds.map(prodId => ({
           id: `stk-${storeId}-${prodId}`,
           store_id: storeId,
           product_id: prodId,
@@ -499,7 +550,8 @@ export const supabaseAPI = {
           status: newStatus,
           updated_at: nowIso,
           updated_by: updatedByUserId
-        });
+        }));
+        await supabase!.from('stock').upsert(rowsToUpsert);
       }
     }
 
@@ -510,6 +562,9 @@ export const supabaseAPI = {
       window.dispatchEvent(new CustomEvent('lbn_realtime_stock', {
         detail: { storeId }
       }));
+      try {
+        new BroadcastChannel('zee_laban_sync').postMessage('REFRESH_STOCK');
+      } catch (e) {}
     }
 
     return {
@@ -1007,12 +1062,15 @@ export const supabaseAPI = {
       catDeductions[normKey].quantity += item.quantity;
     }
 
-    // Fetch category stock settings from system_settings
+    // Get all products first so the cat_stock read-modify-write window is minimal
+    const { data: allProducts } = await supabase!.from('products').select('id, category');
+
+    // Fetch category stock settings from system_settings right before deducting
     const { data: catStockSetting } = await supabase!
       .from('system_settings')
       .select('value')
       .eq('key', `cat_stock_${storeId}`)
-      .single();
+      .maybeSingle();
 
     let catStockMap: Record<string, any> = {};
     if (catStockSetting && catStockSetting.value) {
@@ -1023,8 +1081,8 @@ export const supabaseAPI = {
       }
     }
 
-    // Get all products to sync stock table
-    const { data: allProducts } = await supabase!.from('products').select('id, category');
+    const stockSyncTargets: { matchingIds: string[]; newQty: number; newStatus: string }[] = [];
+    const nowIso = new Date().toISOString();
 
     // Decrement stock for each category
     for (const [normKey, ded] of Object.entries(catDeductions)) {
@@ -1049,30 +1107,38 @@ export const supabaseAPI = {
         category: ded.categoryName,
         quantity: newQty,
         status: newStatus,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       };
 
-      // Sync stock table for all products in this category
       if (allProducts) {
         const matchingIds = allProducts
           .filter(p => (p.category || '').trim().toLowerCase() === normKey)
           .map(p => p.id);
-
-        for (const prodId of matchingIds) {
-          await supabase!.from('stock').update({
-            quantity: newQty,
-            status: newStatus,
-            updated_at: new Date().toISOString()
-          }).eq('store_id', storeId).eq('product_id', prodId);
+        if (matchingIds.length > 0) {
+          stockSyncTargets.push({ matchingIds, newQty, newStatus });
         }
       }
     }
 
-    // Save updated category stock map
-    await supabase!.from('system_settings').upsert({
+    // Save updated category stock map immediately before batch-syncing product rows
+    const { error: catUpsertErr } = await supabase!.from('system_settings').upsert({
       key: `cat_stock_${storeId}`,
       value: JSON.stringify(catStockMap)
     });
+    if (catUpsertErr) throw new Error(catUpsertErr.message);
+
+    // Batch update stock table per category
+    for (const target of stockSyncTargets) {
+      await supabase!
+        .from('stock')
+        .update({
+          quantity: target.newQty,
+          status: target.newStatus,
+          updated_at: nowIso
+        })
+        .eq('store_id', storeId)
+        .in('product_id', target.matchingIds);
+    }
 
     const { error: itemsErr } = await supabase!.from('bill_items').insert(billItemsToInsert);
     if (itemsErr) throw new Error(itemsErr.message);

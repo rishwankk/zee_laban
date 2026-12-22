@@ -1,16 +1,16 @@
 'use client';
 
-import { useState, useEffect, useTransition } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api, Product, Stock, CategoryStock } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useCartStore } from '@/store/useCartStore';
 import CategoryTabs from '@/components/pos/CategoryTabs';
 import ProductCard from '@/components/pos/ProductCard';
 import CartPanel from '@/components/pos/CartPanel';
-import { Search, Sparkles, Receipt, CheckCircle, ShoppingBag, AlertCircle } from 'lucide-react';
+import { Search, Sparkles, CheckCircle, ShoppingBag, AlertCircle } from 'lucide-react';
 
 export default function POSPage() {
-  const { store, user } = useAuthStore();
+  const { store } = useAuthStore();
   const { addItem, cartItems, getTotals } = useCartStore();
   
   const [products, setProducts] = useState<Product[]>([]);
@@ -28,45 +28,95 @@ export default function POSPage() {
   const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const grandTotal = getTotals().total;
 
-  const loadCatalog = async () => {
+  const loadCatalog = useCallback(async () => {
     if (!store) return;
     try {
-      const prodData = await api.getProducts();
+      const [prodData, stockData, catStockData, catData] = await Promise.all([
+        api.getProducts(),
+        api.getStockByStore(store.id),
+        api.getCategoryStockByStore(store.id),
+        api.getCategories()
+      ]);
       setProducts(prodData);
-      
-      const stockData = await api.getStockByStore(store.id);
       setStockList(stockData);
-
-      const catStockData = await api.getCategoryStockByStore(store.id);
       setCategoryStockList(catStockData);
-
-      const catData = await api.getCategories();
       setCategories(['ALL', ...catData.map(c => c.name)]);
     } catch (err) {
       console.error("Failed to load catalog data", err);
     }
-  };
+  }, [store]);
 
   // Load products & stock levels on mount
   useEffect(() => {
-    loadCatalog();
+    if (!store) return;
+    let ignore = false;
+    const init = async () => {
+      try {
+        const [prodData, stockData, catStockData, catData] = await Promise.all([
+          api.getProducts(),
+          api.getStockByStore(store.id),
+          api.getCategoryStockByStore(store.id),
+          api.getCategories()
+        ]);
+        if (ignore) return;
+        setProducts(prodData);
+        setStockList(stockData);
+        setCategoryStockList(catStockData);
+        setCategories(['ALL', ...catData.map(c => c.name)]);
+      } catch (err) {
+        if (!ignore) console.error("Failed to load catalog data", err);
+      }
+    };
+    void init();
+    return () => {
+      ignore = true;
+    };
   }, [store]);
 
-  // Subscribe to simulated real-time stock update events
+  // Subscribe to simulated real-time stock updates + cross-tab / cross-device sync
   useEffect(() => {
     if (!store) return;
     
     const handleRealtimeStock = () => {
-      loadCatalog();
+      void loadCatalog();
     };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void loadCatalog();
+      }
+    };
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel('zee_laban_sync');
+      channel.onmessage = (e) => {
+        if (e.data === 'REFRESH_STOCK') {
+          void loadCatalog();
+        }
+      };
+    } catch {}
+
+    const pollInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadCatalog();
+      }
+    }, 25000);
 
     window.addEventListener('lbn_realtime_stock', handleRealtimeStock);
     window.addEventListener('lbn_realtime_category_stock', handleRealtimeStock);
+    window.addEventListener('focus', handleRealtimeStock);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
     return () => {
+      clearInterval(pollInterval);
       window.removeEventListener('lbn_realtime_stock', handleRealtimeStock);
       window.removeEventListener('lbn_realtime_category_stock', handleRealtimeStock);
+      window.removeEventListener('focus', handleRealtimeStock);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      if (channel) channel.close();
     };
-  }, [store]);
+  }, [store, loadCatalog]);
 
   const filteredProducts = products.filter(prod => {
     const matchesCategory = activeCategory === 'ALL' || (prod.category || '').toLowerCase() === activeCategory.toLowerCase();
