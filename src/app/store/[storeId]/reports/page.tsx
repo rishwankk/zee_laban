@@ -5,6 +5,7 @@ import { api, Bill, Product, BillItem } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { usePrinterStore } from '@/store/usePrinterStore';
 import UpiQrDisplay from '@/components/pos/UpiQrDisplay';
+import CategoryProductSalesPanel from '@/components/reports/CategoryProductSalesPanel';
 import { 
   BarChart3, 
   Calendar, 
@@ -20,7 +21,6 @@ import {
   CheckCircle,
   CreditCard,
   ChevronDown,
-  TrendingUp,
   X,
   Edit2,
   Trash2,
@@ -35,14 +35,6 @@ interface CustomerRecord {
   mobile: string;
   visits: number;
   spent: number;
-}
-
-interface ProductSalesEntry {
-  productId: string;
-  name: string;
-  category: string;
-  quantity: number;
-  revenue: number;
 }
 
 export default function ReportsPage() {
@@ -74,7 +66,6 @@ export default function ReportsPage() {
 
   // Lazy loading limits
   const [historyLimit, setHistoryLimit] = useState(25);
-  const [productLimit, setProductLimit] = useState(20);
 
   // Print GST State
   const [isPrintingGST, setIsPrintingGST] = useState(false);
@@ -259,51 +250,7 @@ export default function ReportsPage() {
     };
   }, [filteredHistoryBills]);
 
-  // 3. PRODUCT SALES PERFORMANCE (actual bill items, not estimates)
-  const productSalesSummary = useMemo(() => {
-    const filteredBillIds = new Set(filteredHistoryBills.map(b => b.id));
-    const relevantItems = allBillItems.filter((item: any) => filteredBillIds.has(item.bill_id));
-
-    const productMap: Record<string, ProductSalesEntry> = {};
-
-    relevantItems.forEach((item: any) => {
-      const prod = products.find(p => p.id === item.product_id);
-      const category = prod ? prod.category : 'Dessert';
-
-      if (!productMap[item.product_id]) {
-        productMap[item.product_id] = {
-          productId: item.product_id,
-          name: item.product_name || 'Unknown Product',
-          category,
-          quantity: 0,
-          revenue: 0
-        };
-      }
-
-      productMap[item.product_id].quantity += item.quantity;
-      productMap[item.product_id].revenue += item.total_price;
-    });
-
-    return Object.values(productMap).sort((a, b) => b.quantity - a.quantity);
-  }, [filteredHistoryBills, allBillItems, products]);
-
-  // Category summary derived from actual product sales
-  const categorySummary = useMemo(() => {
-    const catMap: Record<string, { category: string; qtySold: number; revenue: number }> = {};
-    
-    productSalesSummary.forEach(p => {
-      const cat = p.category || 'Other';
-      if (!catMap[cat]) {
-        catMap[cat] = { category: cat, qtySold: 0, revenue: 0 };
-      }
-      catMap[cat].qtySold += p.quantity;
-      catMap[cat].revenue += p.revenue;
-    });
-
-    return Object.values(catMap).sort((a, b) => b.revenue - a.revenue);
-  }, [productSalesSummary]);
-
-  // 4. CUSTOMER SEARCH FILTERING
+  // 3. CUSTOMER SEARCH FILTERING
   const filteredCustomers = customers.filter(c => {
     const q = customerSearch.toLowerCase();
     return c.name?.toLowerCase().includes(q) || c.mobile?.includes(q);
@@ -339,8 +286,6 @@ export default function ReportsPage() {
   // Lazy-loaded slices
   const visibleHistoryBills = filteredHistoryBills.slice(0, historyLimit);
   const hasMoreHistory = filteredHistoryBills.length > historyLimit;
-  const visibleProducts = productSalesSummary.slice(0, productLimit);
-  const hasMoreProducts = productSalesSummary.length > productLimit;
 
   // Bill Modal Handlers
   const handleOpenBillModal = async (bill: Bill & { cashierName: string }) => {
@@ -855,7 +800,7 @@ export default function ReportsPage() {
         </button>
 
         <button
-          onClick={() => { setActiveTab('product_sales'); setProductLimit(20); }}
+          onClick={() => setActiveTab('product_sales')}
           className={`pb-3 transition-colors relative cursor-pointer whitespace-nowrap ${
             activeTab === 'product_sales' ? 'text-primary' : 'hover:text-text-primary'
           }`}
@@ -1272,135 +1217,59 @@ export default function ReportsPage() {
       {activeTab === 'product_sales' && (
         <div className="space-y-6 animate-fade-in">
           {/* Date + Payment Controls (shared with history) */}
-          <div className="rounded-3xl bg-white border border-gray-100 p-6 shadow-sm space-y-4 print:hidden">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="rounded-3xl bg-white border border-gray-100 p-5 shadow-sm space-y-4 print:hidden">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
-                {['today', 'week', 'month', 'custom'].map((preset) => (
+                {(['today', 'week', 'month', 'custom'] as const).map((preset) => (
                   <button
                     key={preset}
-                    onClick={() => setDateRangePreset(preset as any)}
+                    onClick={() => setDateRangePreset(preset)}
                     className={`rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider border cursor-pointer transition-all ${
                       dateRangePreset === preset
-                        ? 'bg-primary border-transparent text-white shadow-sm'
-                        : 'bg-white border-gray-100 hover:bg-gray-50 text-text-muted'
+                        ? 'bg-slate-900 border-transparent text-white shadow-sm'
+                        : 'bg-slate-50 border-slate-200/70 hover:bg-slate-100 text-slate-600'
                     }`}
                   >
                     {preset === 'week' ? 'Past 7 Days' : preset === 'month' ? 'Past Month' : preset}
                   </button>
                 ))}
               </div>
+
+              <select
+                value={paymentFilter}
+                onChange={(e) => setPaymentFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 py-2.5 px-3 text-xs outline-none bg-slate-50 focus:border-primary/50 font-bold text-slate-700 cursor-pointer max-w-[200px]"
+              >
+                <option value="">All Payments</option>
+                <option value="Cash">💵 Cash Only</option>
+                <option value="UPI">📱 UPI Only</option>
+                <option value="Card">💳 Card Only</option>
+              </select>
             </div>
 
             {dateRangePreset === 'custom' && (
-              <div className="grid grid-cols-2 gap-4 max-w-md pt-2 animate-slide-down">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-md pt-1 animate-slide-down">
                 <div>
-                  <label className="block text-[8px] font-bold uppercase text-text-muted mb-1">Start Date</label>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Start Date</label>
                   <input type="date" value={customStartDate} onChange={(e) => setCustomStartDate(e.target.value)}
-                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs outline-none focus:border-primary font-medium" />
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-primary font-semibold" />
                 </div>
                 <div>
-                  <label className="block text-[8px] font-bold uppercase text-text-muted mb-1">End Date</label>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">End Date</label>
                   <input type="date" value={customEndDate} onChange={(e) => setCustomEndDate(e.target.value)}
-                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs outline-none focus:border-primary font-medium" />
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-primary font-semibold" />
                 </div>
               </div>
             )}
           </div>
 
-          {/* Category Summary Cards */}
-          <div className="rounded-3xl bg-white border border-gray-100 p-6 shadow-sm">
-            <div className="flex items-center space-x-2.5 mb-6">
-              <BarChart3 className="h-5 w-5 text-primary" />
-              <h3 className="font-display text-sm font-black text-text-primary">Category Sales Summary</h3>
-            </div>
-
-            {categorySummary.length === 0 ? (
-              <div className="py-8 text-center text-text-muted text-xs font-semibold">
-                No category data available for this period.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[600px] text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-gray-50 text-[10px] font-bold uppercase tracking-widest text-text-muted">
-                      <th className="pb-3 pl-2">Category</th>
-                      <th className="pb-3 text-center">Items Sold</th>
-                      <th className="pb-3 text-right">Revenue</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50/50 text-xs font-semibold text-text-primary">
-                    {categorySummary.map((cat) => (
-                      <tr key={cat.category} className="hover:bg-sky-50/5 transition-colors">
-                        <td className="py-4 pl-2 font-black text-text-primary uppercase tracking-wider">{cat.category}</td>
-                        <td className="py-4 text-center font-mono font-black text-text-muted">{cat.qtySold}</td>
-                        <td className="py-4 text-right font-mono font-black text-primary">₹{cat.revenue.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Detailed Product Sales Table with Lazy Loading */}
-          <div className="rounded-3xl bg-white border border-gray-100 p-6 shadow-sm">
-            <div className="flex items-center space-x-2.5 mb-6">
-              <TrendingUp className="h-5 w-5 text-primary" />
-              <h3 className="font-display text-sm font-black text-text-primary">Detailed Product Sales Breakdown</h3>
-              <span className="rounded-full bg-slate-100 text-slate-500 text-[9px] px-2 py-0.5 font-bold">
-                {productSalesSummary.length} products
-              </span>
-            </div>
-
-            {productSalesSummary.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-40 text-center">
-                <ShoppingBag className="h-8 w-8 text-slate-300 mb-2 stroke-[1.5px]" />
-                <span className="text-xs font-bold text-text-muted">No product sales within the selected date range.</span>
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto border border-slate-100 rounded-2xl shadow-inner bg-slate-50/20">
-                  <table className="w-full min-w-[600px] text-left border-collapse text-xs font-sans">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        <th className="py-3 px-4">Product Name</th>
-                        <th className="py-3 px-3 text-center">Category</th>
-                        <th className="py-3 px-3 text-center">Qty Sold</th>
-                        <th className="py-3 px-4 text-right">Revenue</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-                      {visibleProducts.map((item) => (
-                        <tr key={item.productId} className="hover:bg-white transition-colors">
-                          <td className="py-3 px-4 font-bold text-slate-800">{item.name}</td>
-                          <td className="py-3 px-3 text-center">
-                            <span className="inline-flex rounded-full bg-blue-50 text-primary-dark px-2 py-0.5 text-[9px] font-bold uppercase">
-                              {item.category}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-center font-bold text-slate-500 font-mono">{item.quantity}</td>
-                          <td className="py-3 px-4 text-right font-bold text-primary font-mono">₹{item.revenue.toFixed(2)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Lazy Load More Button */}
-                {hasMoreProducts && (
-                  <div className="flex justify-center mt-5">
-                    <button
-                      onClick={() => setProductLimit(prev => prev + 20)}
-                      className="flex items-center space-x-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 px-5 py-2.5 text-xs font-bold text-slate-600 transition-all active:scale-95 cursor-pointer"
-                    >
-                      <ChevronDown className="h-4 w-4" />
-                      <span>Load More Products ({productSalesSummary.length - productLimit} remaining)</span>
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+          <CategoryProductSalesPanel
+            bills={filteredHistoryBills}
+            billItems={allBillItems}
+            products={products}
+            periodLabel={getPeriodDisplayString()}
+            scopeName={store?.name || 'Store'}
+          />
         </div>
       )}
 
