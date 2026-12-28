@@ -28,7 +28,7 @@ export default function AdminReportsPage() {
   const [stores, setStores] = useState<Store[]>([]);
   const [allBills, setAllBills] = useState<Bill[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // Product sales data
   const [allProducts, setAllProducts] = useState<Product[]>([]);
@@ -55,9 +55,9 @@ export default function AdminReportsPage() {
     );
     const billsAccumulator = billsPerStore.flat();
     const [pData, items, cData] = await Promise.all([
-      api.getProducts(),
+      api.getAllProducts().catch(() => api.getProducts()),
       api.getAllBillItems(),
-      api.getCustomerDirectory()
+      api.getCustomerDirectory().catch(() => [] as CustomerRecord[])
     ]);
 
     return {
@@ -98,6 +98,8 @@ export default function AdminReportsPage() {
         setCustomers(snap.customers);
       } catch (err) {
         if (!ignore) console.error("Failed to load global reports data", err);
+      } finally {
+        if (!ignore) setLoading(false);
       }
     };
     void init();
@@ -586,6 +588,7 @@ export default function AdminReportsPage() {
             products={allProducts}
             stores={stores}
             periodLabel={getPeriodDisplayString()}
+            loading={loading}
           />
         </div>
       )}

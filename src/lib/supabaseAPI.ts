@@ -236,6 +236,12 @@ export const supabaseAPI = {
     return data as Product[];
   },
 
+  getAllProducts: async (): Promise<Product[]> => {
+    const { data, error } = await supabase!.from('products').select('*').order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    return data as Product[];
+  },
+
   addProduct: async (product: Omit<Product, 'id' | 'is_active' | 'created_at'>): Promise<Product> => {
     const newProduct = {
       ...product,
@@ -953,19 +959,29 @@ export const supabaseAPI = {
   // BILLS & CHECKOUT
   // ---------------------------------------------------------
   getBillsByStore: async (storeId: string): Promise<(Bill & { cashierName: string })[]> => {
-    const { data, error } = await supabase!
-      .from('bills')
-      .select(`*`)
-      .eq('store_id', storeId)
-      .order('created_at', { ascending: false });
-    if (error) throw new Error(error.message);
+    const pageSize = 1000;
+    const allRows: Bill[] = [];
+    let offset = 0;
 
-    return (data as any[]).map(b => {
-      return {
-        ...b,
-        cashierName: "Store Desk"
-      };
-    });
+    while (true) {
+      const { data, error } = await supabase!
+        .from('bills')
+        .select(`*`)
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(error.message);
+
+      const batch = (data || []) as Bill[];
+      allRows.push(...batch);
+      if (batch.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    return allRows.map(b => ({
+      ...b,
+      cashierName: "Store Desk"
+    }));
   },
 
   getBillItems: async (billId: string): Promise<BillItem[]> => {
@@ -975,9 +991,25 @@ export const supabaseAPI = {
   },
 
   getAllBillItems: async (): Promise<BillItem[]> => {
-    const { data, error } = await supabase!.from('bill_items').select('*');
-    if (error) throw new Error(error.message);
-    return data as BillItem[];
+    const pageSize = 1000;
+    const allRows: BillItem[] = [];
+    let offset = 0;
+
+    while (true) {
+      const { data, error } = await supabase!
+        .from('bill_items')
+        .select('*')
+        .order('id', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(error.message);
+
+      const batch = (data || []) as BillItem[];
+      allRows.push(...batch);
+      if (batch.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    return allRows;
   },
 
   getDailyBillCount: async (storeId: string): Promise<number> => {

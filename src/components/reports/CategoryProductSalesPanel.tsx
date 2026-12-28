@@ -44,6 +44,7 @@ interface CategoryProductSalesPanelProps {
   stores?: Store[];
   periodLabel?: string;
   scopeName?: string;
+  loading?: boolean;
 }
 
 function escapeCsvCell(value: string | number): string {
@@ -60,7 +61,8 @@ export default function CategoryProductSalesPanel({
   products,
   stores,
   periodLabel = 'Selected Period',
-  scopeName = 'Store'
+  scopeName = 'Store',
+  loading = false
 }: CategoryProductSalesPanelProps) {
   const isAdminMode = Boolean(stores && stores.length > 0);
 
@@ -78,6 +80,14 @@ export default function CategoryProductSalesPanel({
     return map;
   }, [products]);
 
+  const productMapByName = useMemo(() => {
+    const map = new Map<string, Product>();
+    products.forEach((p) => {
+      if (p.name) map.set(p.name.trim().toLowerCase(), p);
+    });
+    return map;
+  }, [products]);
+
   // Scoped bills (store-filtered when in Admin mode)
   const scopedBills = useMemo(() => {
     if (!isAdminMode || selectedStoreId === 'all') return bills;
@@ -91,7 +101,9 @@ export default function CategoryProductSalesPanel({
     const map = new Map<string, ProductSalesEntry>();
 
     relevantItems.forEach((item) => {
-      const prod = productMapById.get(item.product_id);
+      const prod =
+        productMapById.get(item.product_id) ||
+        productMapByName.get((item.product_name || '').trim().toLowerCase());
       const category = (prod?.category || 'General').trim();
       const key = item.product_id || item.product_name;
 
@@ -109,7 +121,7 @@ export default function CategoryProductSalesPanel({
     });
 
     return Array.from(map.values()).sort((a, b) => b.quantity - a.quantity);
-  }, [scopedBills, billItems, productMapById]);
+  }, [scopedBills, billItems, productMapById, productMapByName]);
 
   const totalSoldUnits = useMemo(
     () => allProductSales.reduce((sum, p) => sum + p.quantity, 0),
@@ -551,7 +563,14 @@ export default function CategoryProductSalesPanel({
           </div>
         </div>
 
-        {filteredFlatProducts.length === 0 ? (
+        {loading && allProductSales.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center space-y-3">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <span className="text-xs font-bold text-slate-400">
+              Loading category &amp; product sales data...
+            </span>
+          </div>
+        ) : filteredFlatProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <ShoppingBag className="h-9 w-9 text-slate-300 mb-2 stroke-[1.5px]" />
             <span className="text-xs font-bold text-slate-400">
