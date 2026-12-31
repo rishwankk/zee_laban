@@ -1257,6 +1257,7 @@ export default function ReportsPage() {
               products={products}
               periodLabel={getPeriodDisplayString()}
               scopeName={store?.name || 'Store'}
+              loading={loading}
             />
           </div>
         )}
@@ -1374,16 +1375,14 @@ export default function ReportsPage() {
                   </span>
                 </div>
 
-          <CategoryProductSalesPanel
-            bills={filteredHistoryBills}
-            billItems={allBillItems}
-            products={products}
-            periodLabel={getPeriodDisplayString()}
-            scopeName={store?.name || 'Store'}
-            loading={loading}
-          />
-        </div>
-      )}
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-primary hover:bg-primary-dark py-3 text-xs font-black text-white shadow-lg shadow-primary/10 transition-all active:scale-[0.98] cursor-pointer"
+                >
+                  Update Store UPI ID
+                </button>
+              </form>
+            </div>
 
             {/* Quick Preview Card */}
             <div className="rounded-3xl bg-gray-50 border border-gray-100 p-6 flex flex-col items-center">
